@@ -13,25 +13,13 @@ export class ServerManager extends EventEmitter {
   constructor(config: MinecraftServerConfig) {
     super();
     this.config = this.validateConfig(config);
-    
-    process.on('exit', () => {
-      this.killProcess();
-    });
-
-    process.on('SIGTERM', () => {
-      this.killProcess();
-    });
-
-    process.on('SIGINT', () => {
-      this.killProcess();
-    });
   }
 
-  private killProcess(): void {
+  private forceKill(): void {
     if (this.process) {
       try {
-        process.kill(-this.process.pid!, 'SIGKILL');
-      } catch (error) {
+        this.process.kill('SIGKILL');
+      } catch {
         // Ignore errors during force kill
       }
       this.process = null;
@@ -57,11 +45,8 @@ export class ServerManager extends EventEmitter {
   }
 
   private ensureEulaAccepted(): void {
-    // Get the directory containing the server JAR
     const serverDir = path.dirname(this.config.serverJarPath);
     const eulaPath = path.join(serverDir, 'eula.txt');
-
-    // Create or update eula.txt
     fs.writeFileSync(eulaPath, 'eula=true', 'utf8');
   }
 
@@ -74,25 +59,23 @@ export class ServerManager extends EventEmitter {
       properties = fs.readFileSync(propsPath, 'utf8');
     }
 
-    // Define our server properties for a simple plains world
-    const serverProperties = {
+    const serverProperties: Record<string, string> = {
       'online-mode': 'false',
       'level-type': 'flat',
       'spawn-protection': '0',
-      'difficulty': 'peaceful',          // No hostile mobs
-      'spawn-monsters': 'false',         // Disable monster spawning
-      'spawn-animals': 'true',           // Enable animal spawning
-      'spawn-npcs': 'false',             // Disable villagers
-      'generate-structures': 'false',     // Disable structures (villages, temples, etc)
-      'allow-nether': 'false',           // Disable nether
-      'gamemode': 'creative',            // Set creative mode for easier building
+      'difficulty': 'peaceful',
+      'spawn-monsters': 'false',
+      'spawn-animals': 'true',
+      'spawn-npcs': 'false',
+      'generate-structures': 'false',
+      'allow-nether': 'false',
+      'gamemode': 'creative',
       'do-daylight-cycle': 'false',
       'max-players': this.config.maxPlayers.toString(),
       'server-port': this.config.port.toString(),
       'motd': 'Peaceful Plains Server'
     };
 
-    // Update or create each property
     for (const [key, value] of Object.entries(serverProperties)) {
       const regex = new RegExp(`^${key}=.*$`, 'm');
       if (properties.match(regex)) {
@@ -103,10 +86,6 @@ export class ServerManager extends EventEmitter {
     }
 
     fs.writeFileSync(propsPath, properties.trim(), 'utf8');
-  }
-
-  private normalizePath(p: string): string {
-    return path.normalize(p).toLowerCase();
   }
 
   private expandHome(filepath: string): string {
@@ -151,19 +130,22 @@ export class ServerManager extends EventEmitter {
         ], {
           cwd: serverDir,
           stdio: ['pipe', 'pipe', 'pipe'],
-          detached: true,
-          ...(process.platform !== 'win32' && { pid: true })
+          detached: process.platform !== 'win32'
         });
 
         const timeout = setTimeout(() => {
-          reject(new Error('Server startup timed out'));
-          this.stop();
+          reject(new Error('Server startup timed out after 60 seconds'));
+          this.stop().catch(() => {});
         }, 60000);
+
+        let startupResolved = false;
 
         this.process.stdout?.on('data', (data: Buffer) => {
           const message = data.toString();
+          this.emit('log', message.trim());
           
-          if (message.includes('Done')) {
+          if (!startupResolved && message.includes('Done')) {
+            startupResolved = true;
             clearTimeout(timeout);
             this.isRunning = true;
             resolve();
@@ -171,19 +153,26 @@ export class ServerManager extends EventEmitter {
         });
 
         this.process.stderr?.on('data', (data: Buffer) => {
-          const error = data.toString();
-          if (error.includes('Error')) {
-            reject(new Error(error));
-          }
+          const message = data.toString().trim();
+          this.emit('log', message);
         });
 
         this.process.on('close', (code) => {
           this.isRunning = false;
+          if (!startupResolved) {
+            startupResolved = true;
+            clearTimeout(timeout);
+            reject(new Error(`Server process exited with code ${code} before startup completed`));
+          }
         });
 
         this.process.on('error', (err) => {
           this.isRunning = false;
-          reject(err);
+          if (!startupResolved) {
+            startupResolved = true;
+            clearTimeout(timeout);
+            reject(err);
+          }
         });
 
       } catch (error) {
@@ -199,7 +188,7 @@ export class ServerManager extends EventEmitter {
 
     return new Promise((resolve) => {
       const forceKillTimeout = setTimeout(() => {
-        this.killProcess();
+        this.forceKill();
         resolve();
       }, 10000);
 
@@ -213,7 +202,7 @@ export class ServerManager extends EventEmitter {
       if (this.process?.stdin) {
         this.process.stdin.write('stop\n');
       } else {
-        this.killProcess();
+        this.forceKill();
         resolve();
       }
     });

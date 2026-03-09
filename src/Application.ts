@@ -40,70 +40,53 @@ export class Application {
   }
 
   private setupEventHandlers(): void {
-    this.serverManager.on('log', (message) => {
+    this.serverManager.on('log', (message: string) => {
+      process.stderr.write(`[ServerManager] ${message}\n`);
     });
 
-    this.serverManager.on('error', (error) => {
+    this.serverManager.on('error', (error: Error) => {
+      process.stderr.write(`[ServerManager] Error: ${error.message}\n`);
     });
 
-    this.protocolHandler.on('chat', ({ username, message }) => {
+    this.protocolHandler.on('chat', ({ username, message }: { username: string; message: string }) => {
+      process.stderr.write(`[Chat] <${username}> ${message}\n`);
     });
 
-    this.protocolHandler.on('error', (error) => {
-    });
-
-    process.on('SIGINT', async () => {
-      await this.shutdown();
-      process.exit(0);
+    this.protocolHandler.on('error', (error: Error) => {
+      process.stderr.write(`[ProtocolHandler] Error: ${error.message}\n`);
     });
   }
 
   public async start(): Promise<void> {
-    try {
-      // Start MCP server first - use only stdout for MCP communication
-      this.transport = new StdioServerTransport();
-      await this.mcpHandler.getServer().connect(this.transport);
+    // Start MCP server first - use only stdout for MCP communication
+    this.transport = new StdioServerTransport();
+    await this.mcpHandler.getServer().connect(this.transport);
 
-      // Start Minecraft server
-      await this.serverManager.start();
+    // Start Minecraft server
+    await this.serverManager.start();
 
-      // Wait a bit for the server to initialize
-      await new Promise(resolve => setTimeout(resolve, 5000));
+    // Wait a bit for the server to initialize
+    await new Promise(resolve => setTimeout(resolve, 5000));
 
-      // Connect bot
-      await this.protocolHandler.connect();
-
-    } catch (error) {
-      await this.shutdown();
-      process.exit(1);
-    }
+    // Connect bot
+    await this.protocolHandler.connect();
   }
 
-  public async shutdown(): Promise<void> {
+  public async stop(): Promise<void> {
+    // Close MCP transport
     if (this.mcpHandler && this.transport) {
+      try {
+        await this.mcpHandler.getServer().close();
+      } catch {
+        // ignore close errors
+      }
       this.transport = null;
     }
-    
+
+    // Disconnect bot
     await this.protocolHandler.disconnect();
+
+    // Stop Minecraft server
     await this.serverManager.stop();
   }
-
-  async stop(): Promise<void> {
-    try {
-      // Disconnect MCP server
-      if (this.mcpHandler && this.transport) {
-        await this.mcpHandler.getServer().close();
-        this.transport = null;
-      }
-
-      // Disconnect bot
-      await this.protocolHandler.disconnect();
-
-      // Stop Minecraft server
-      await this.serverManager.stop();
-
-    } catch (error) {
-      throw error;
-    }
-  }
-} 
+}

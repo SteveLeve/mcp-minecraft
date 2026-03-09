@@ -11,17 +11,17 @@ A Model Context Protocol (MCP) integration for Minecraft that enables AI assista
 3. Claude Desktop App
 4. Java 21.0.5 (recommended)
 
-> ⚠️ Note: Currently only tested on macOS/Linux. Windows compatibility is not guaranteed.
+> Note: Currently only tested on macOS/Linux. Windows compatibility is not guaranteed.
 
 ## Important Note
 
 1. **Use the F3+P Shortcut**:
-Press F3 + P together. This toggles the "Pause on Lost Focus" feature. Once turned off, you can switch to claude desktop and Minecraft will continue running without pausing.
+Press F3 + P together. This toggles the "Pause on Lost Focus" feature. Once turned off, you can switch to Claude Desktop and Minecraft will continue running without pausing.
 
 ![Focus Settings](/public/focus.png)
 
 2. **Connection Issues on Claude Restart**:
-If you restart Claude while the Minecraft server is running, you may experience MCP connection issues on the next claude launch due to lingering java process. See [Troubleshooting: MCP Connection Failed](#common-issues) for resolution steps.
+If you restart Claude while the Minecraft server is running, you may experience MCP connection issues on the next Claude launch due to a lingering Java process. See [Troubleshooting: MCP Connection Failed](#common-issues) for resolution steps.
 
 ## Installation Steps
 
@@ -58,12 +58,12 @@ If you restart Claude while the Minecraft server is running, you may experience 
      }
    }   
    ```
-   > ⚠️ Replace `/absolute/path/to/minecraft-server/server.jar` with your actual server.jar path
+   > Replace `/absolute/path/to/minecraft-server/server.jar` with your actual server.jar path
 
-4. **Launch Claude Desktop**
+3. **Launch Claude Desktop**
    - Start Claude Desktop after completing the configuration
 
-5. **Connect to Server**
+4. **Connect to Server**
    - Open Minecraft Launcher
    - Install and launch Minecraft Java Edition **v1.21**
    - Click "Play" and Select "Multiplayer"
@@ -78,7 +78,7 @@ If you restart Claude while the Minecraft server is running, you may experience 
 ### Resources
 The integration exposes these MCP resources:
 
-- `minecraft://bot/location` - Current bot position in the world
+- `minecraft://bot/location` - Current bot position in the world (x, y, z coordinates)
 - `minecraft://bot/status` - Bot connection status
 
 ### Tools
@@ -112,6 +112,8 @@ Available MCP tools:
 - Default memory allocation: 2GB
 - Default port: 25565
 - Bot username: MCPBot
+- MCP SDK version: pinned to ensure reproducible builds
+- Diagnostic messages are written to stderr (not stdout), keeping MCP communication clean
 
 ## Troubleshooting
 
@@ -123,18 +125,21 @@ Available MCP tools:
       - Windows: Use Task Manager (untested)
       - Mac/Linux: 
          - Go to 'Activity Monitor' and 'Force Quit' java
-   - Restart computer if process termination fails
-   - Note: Latest version should auto-resolve these issues
+   - Restart your computer if process termination fails
 
 2. **Server Won't Start**
-   - Verify Java is installed
-   - Check server.jar path is correct
-   - Ensure port 25565 is available
+   - Verify Java is installed (`java -version`)
+   - Check that the server.jar path is correct and the file exists
+   - Ensure port 25565 is available (`lsof -i :25565` on Mac/Linux)
 
 3. **Can't Connect to Server**
-   - Verify server is running (check logs)
+   - Verify the server is running (check logs)
    - Confirm you're using "localhost" as server address
    - Check firewall settings
+
+4. **Bot Not Connected**
+   - Check stderr logs for connection errors (Claude Desktop logs: `~/Library/Logs/Claude/mcp*.log`)
+   - Ensure the Minecraft server fully started before the bot attempts to connect
 
 ### Logs Location
 - Minecraft Server logs: Check the minecraft-server directory

@@ -3,6 +3,7 @@
   "version": "1.0.34",
   "type": "module",
   "main": "index.js",
+  "description": "A Model Context Protocol (MCP) server that lets AI assistants interact with a Minecraft world through a bot",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node --loader ts-node/esm src/index.ts",
@@ -11,20 +12,22 @@
   },
   "author": "",
   "license": "ISC",
-  "description": "",
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "latest",
-    "@types/node": "^22.10.2",
+    "@modelcontextprotocol/sdk": "1.27.1",
     "minecraft-protocol": "^1.51.0",
     "mineflayer": "^4.23.0",
     "mineflayer-pathfinder": "^2.4.5",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.7.2",
     "yargs": "^17.7.2"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
     "@types/yargs": "^17.0.33",
-    "ts-node-dev": "^2.0.0"
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.7.2"
   },
   "bin": {
     "minecraft-mcp": "./dist/index.js"
