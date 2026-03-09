@@ -11,6 +11,36 @@ export interface BotConfig {
   version: string;
 }
 
+export interface BlockInfo {
+  name: string;
+  type: number;
+  position: { x: number; y: number; z: number };
+  hardness: number | null;
+}
+
+export interface InventoryItem {
+  name: string;
+  count: number;
+  slot: number;
+  displayName: string;
+}
+
+export interface BotStatus {
+  health: number;
+  food: number;
+  gameMode: string;
+  position: { x: number; y: number; z: number } | null;
+  isRaining: boolean;
+  time: { timeOfDay: number; day: number };
+}
+
+export interface NearbyEntity {
+  name: string | null;
+  type: string;
+  position: { x: number; y: number; z: number } | null;
+  distance: number | null;
+}
+
 export class ProtocolHandler extends EventEmitter {
   private bot: mineflayer.Bot | null = null;
   private config: BotConfig;
@@ -105,11 +135,6 @@ export class ProtocolHandler extends EventEmitter {
       
       bot.once('end', () => {
         this.bot = null;
-        
-        setTimeout(() => {
-          process.exit(0);
-        }, 1000);
-        
         resolve();
       });
       
@@ -118,7 +143,7 @@ export class ProtocolHandler extends EventEmitter {
   }
 
   public isConnected(): boolean {
-    return this.bot !== null;
+    return this.bot !== null && this.bot.entity !== null;
   }
 
   public async moveForward(): Promise<void> {
@@ -152,71 +177,54 @@ export class ProtocolHandler extends EventEmitter {
   public async placeBlock(x: number, y: number, z: number): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-      const targetPos = new Vec3(x, y, z);
-      const faceVector = new Vec3(0, 1, 0);
-      
-      const referenceBlock = await this.bot.blockAt(targetPos);
-      if (!referenceBlock) throw new Error('No reference block found');
-      
-      await this.bot.placeBlock(referenceBlock, faceVector);
-    } catch (error) {
-      throw new Error(`Failed to place block: ${error}`);
-    }
+    const targetPos = new Vec3(x, y, z);
+    const faceVector = new Vec3(0, 1, 0);
+    
+    const referenceBlock = await this.bot.blockAt(targetPos);
+    if (!referenceBlock) throw new Error('No reference block found');
+    
+    await this.bot.placeBlock(referenceBlock, faceVector);
   }
 
   public async digBlock(x: number, y: number, z: number): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-      const targetPos = new Vec3(x, y, z);
-      const block = await this.bot.blockAt(targetPos);
-      
-      if (!block) throw new Error('No block at target position');
-      if (block.name === 'air') throw new Error('Cannot dig air');
-      
-      await this.bot.dig(block);
-    } catch (error) {
-      throw new Error(`Failed to dig block: ${error}`);
-    }
+    const targetPos = new Vec3(x, y, z);
+    const block = await this.bot.blockAt(targetPos);
+    
+    if (!block) throw new Error('No block at target position');
+    if (block.name === 'air') throw new Error('Cannot dig air');
+    
+    await this.bot.dig(block);
   }
 
-  public async getBlockInfo(x: number, y: number, z: number): Promise<any> {
+  public async getBlockInfo(x: number, y: number, z: number): Promise<BlockInfo> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-      const targetPos = new Vec3(x, y, z);
-      const block = await this.bot.blockAt(targetPos);
-      
-      if (!block) throw new Error('No block at target position');
-      
-      return {
-        name: block.name,
-        type: block.type,
-        position: {
-          x: block.position.x,
-          y: block.position.y,
-          z: block.position.z
-        },
-        hardness: block.hardness
-      };
-    } catch (error) {
-      throw new Error(`Failed to get block info: ${error}`);
-    }
+    const targetPos = new Vec3(x, y, z);
+    const block = await this.bot.blockAt(targetPos);
+    
+    if (!block) throw new Error('No block at target position');
+    
+    return {
+      name: block.name,
+      type: block.type,
+      position: {
+        x: block.position.x,
+        y: block.position.y,
+        z: block.position.z
+      },
+      hardness: block.hardness
+    };
   }
 
   public async selectSlot(slot: number): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     if (slot < 0 || slot > 8) throw new Error('Slot must be between 0 and 8');
-    
-    try {
-      await this.bot.setQuickBarSlot(slot);
-    } catch (error) {
-      throw new Error(`Failed to select slot: ${error}`);
-    }
+    await this.bot.setQuickBarSlot(slot);
   }
 
-  public async getInventory(): Promise<any> {
+  public async getInventory(): Promise<InventoryItem[]> {
     if (!this.bot) throw new Error('Bot not connected');
     
     const items = this.bot.inventory.items();
@@ -231,110 +239,87 @@ export class ProtocolHandler extends EventEmitter {
   public async equipItem(itemName: string, destination?: string): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-        const item = this.bot.inventory.items().find(item => item.name.includes(itemName));
-        if (!item) throw new Error(`Item ${itemName} not found in inventory`);
-        
-        const equipDestination: mineflayer.EquipmentDestination | null = destination as mineflayer.EquipmentDestination || null;
-        await this.bot.equip(item, equipDestination);
-    } catch (error) {
-        throw new Error(`Failed to equip item: ${error}`);
-    }
+    const item = this.bot.inventory.items().find(i => i.name.includes(itemName));
+    if (!item) throw new Error(`Item ${itemName} not found in inventory`);
+    
+    const equipDestination = (destination as mineflayer.EquipmentDestination) ?? null;
+    await this.bot.equip(item, equipDestination);
   }
 
-  public async getStatus(): Promise<any> {
+  public async getStatus(): Promise<BotStatus> {
     if (!this.bot) throw new Error('Bot not connected');
     
+    const pos = this.getPosition();
     return {
-        health: this.bot.health,
-        food: this.bot.food,
-        gameMode: this.bot.game?.gameMode ?? 'unknown',
-        position: this.getPosition(),
-        isRaining: this.bot.isRaining,
-        time: {
-            timeOfDay: this.bot.time?.timeOfDay ?? 0,
-            day: this.bot.time?.day ?? 0
-        }
+      health: this.bot.health,
+      food: this.bot.food,
+      gameMode: this.bot.game?.gameMode ?? 'unknown',
+      position: pos ? { x: pos.x, y: pos.y, z: pos.z } : null,
+      isRaining: this.bot.isRaining,
+      time: {
+        timeOfDay: this.bot.time?.timeOfDay ?? 0,
+        day: this.bot.time?.day ?? 0
+      }
     };
   }
 
-  public async getNearbyEntities(range: number = 10): Promise<any[]> {
+  public async getNearbyEntities(range: number = 10): Promise<NearbyEntity[]> {
     if (!this.bot) throw new Error('Bot not connected');
     
+    const botPos = this.bot.entity?.position;
+    if (!botPos) return [];
+
     return Object.values(this.bot.entities)
-        .filter(entity => {
-            if (!entity.position || !this.bot?.entity?.position) return false;
-            return entity.position.distanceTo(this.bot.entity.position) <= range;
-        })
-        .map(entity => ({
-            name: entity.name,
-            type: entity.type,
-            position: entity.position,
-            distance: entity.position && this.bot?.entity?.position 
-                ? entity.position.distanceTo(this.bot.entity.position) 
-                : null // Handle the case where position might be null
-        }));
+      .filter(entity => {
+        if (!entity.position) return false;
+        return entity.position.distanceTo(botPos) <= range;
+      })
+      .map(entity => ({
+        name: entity.name ?? null,
+        type: entity.type,
+        position: entity.position
+          ? { x: entity.position.x, y: entity.position.y, z: entity.position.z }
+          : null,
+        distance: entity.position ? entity.position.distanceTo(botPos) : null
+      }));
   }
 
   public async attack(entityName: string): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-      const entity = Object.values(this.bot.entities)
-        .find(e => e.name === entityName && 
-          e.position.distanceTo(this.bot!.entity.position) <= 4);
-      
-      if (!entity) throw new Error('Entity not found or too far');
-      await this.bot.attack(entity);
-    } catch (error) {
-      throw new Error(`Failed to attack: ${error}`);
-    }
+    const botPos = this.bot.entity?.position;
+    if (!botPos) throw new Error('Bot position not available');
+
+    const entity = Object.values(this.bot.entities)
+      .find(e => e.name === entityName && 
+        e.position && e.position.distanceTo(botPos) <= 4);
+    
+    if (!entity) throw new Error('Entity not found or too far away (must be within 4 blocks)');
+    await this.bot.attack(entity);
   }
 
   public async useItem(hand: 'right' | 'left' = 'right'): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
-    
-    try {
-      await this.bot.activateItem(hand === 'right');
-    } catch (error) {
-      throw new Error(`Failed to use item: ${error}`);
-    }
+    await this.bot.activateItem(hand === 'right');
   }
 
   public async stopUsingItem(): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
-    
-    try {
-      await this.bot.deactivateItem();
-    } catch (error) {
-      throw new Error(`Failed to stop using item: ${error}`);
-    }
+    await this.bot.deactivateItem();
   }
 
   public async lookAt(x: number, y: number, z: number): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
-    
-    try {
-      await this.bot.lookAt(new Vec3(x, y, z));
-    } catch (error) {
-      throw new Error(`Failed to look at position: ${error}`);
-    }
+    await this.bot.lookAt(new Vec3(x, y, z));
   }
 
   public async followPlayer(playerName: string): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
     
-    try {
-        const player = this.bot.players[playerName]?.entity;
-        if (!player) throw new Error('Player not found');
+    const player = this.bot.players[playerName]?.entity;
+    if (!player) throw new Error(`Player "${playerName}" not found`);
 
-        // Follow at 2 blocks distance
-        await this.bot.pathfinder.goto(
-            new goals.GoalFollow(player, 2)
-        );
-    } catch (error) {
-        throw new Error(`Failed to follow player: ${error}`);
-    }
+    await this.bot.pathfinder.goto(new goals.GoalFollow(player, 2));
   }
 
   public async stopFollowing(): Promise<void> {
@@ -344,13 +329,6 @@ export class ProtocolHandler extends EventEmitter {
 
   public async goToPosition(x: number, y: number, z: number): Promise<void> {
     if (!this.bot) throw new Error('Bot not connected');
-    
-    try {
-        await this.bot.pathfinder.goto(
-            new goals.GoalBlock(x, y, z)
-        );
-    } catch (error) {
-        throw new Error(`Failed to go to position: ${error}`);
-    }
+    await this.bot.pathfinder.goto(new goals.GoalBlock(x, y, z));
   }
-} 
+}
